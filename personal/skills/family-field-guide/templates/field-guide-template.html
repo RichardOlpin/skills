@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{TRIP_TITLE}} - Modular Family Field Guide</title>
+  <style>
+    :root {
+      --primary: #b84a1c;
+      --primary-light: #fbeee8;
+      --bg: #faf7f2;
+      --surface: #ffffff;
+      --text: #26231f;
+      --text-muted: #655f58;
+      --border: #e4ddd3;
+      --badge-bg: #f1ebe1;
+      --signal-ok: #1b5e20;
+      --signal-ok-bg: #e8f5e9;
+      --signal-dead: #b71c1c;
+      --signal-dead-bg: #ffebee;
+      --signal-spotty: #e65100;
+      --signal-spotty-bg: #fff3e0;
+      --radius: 14px;
+      --shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #181614;
+        --surface: #23201c;
+        --text: #f2ece4;
+        --text-muted: #a89f93;
+        --border: #3a352f;
+        --badge-bg: #322e28;
+        --primary-light: #382219;
+        --signal-ok-bg: #143018;
+        --signal-dead-bg: #361518;
+        --signal-spotty-bg: #382410;
+      }
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      padding: 14px;
+      max-width: 880px;
+      margin: 0 auto;
+    }
+    header {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 20px;
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+    h1 { font-size: 1.55rem; color: var(--primary); margin-bottom: 6px; }
+    .subtitle { color: var(--text-muted); font-size: 0.95rem; margin-bottom: 12px; }
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .pill {
+      background: var(--badge-bg);
+      color: var(--text);
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+    /* Sticky Jump Nav (100% No-JS iOS Safe) */
+    .jump-nav {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      position: sticky;
+      top: 8px;
+      z-index: 100;
+      background: var(--bg);
+      padding: 6px 0;
+      margin-bottom: 16px;
+    }
+    .jump-link {
+      flex-shrink: 0;
+      padding: 8px 12px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--text);
+      text-decoration: none;
+      box-shadow: var(--shadow);
+    }
+    /* Drive Spine & Time Budget Box */
+    .budget-box {
+      background: var(--surface);
+      border: 2px solid var(--primary);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+    .preset-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .preset-btn {
+      padding: 7px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--badge-bg);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .preset-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    /* Signal Checkpoint Banner */
+    .signal-banner {
+      padding: 11px 14px;
+      border-radius: 10px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+    }
+    .signal-ok { background: var(--signal-ok-bg); color: var(--signal-ok); }
+    .signal-dead { background: var(--signal-dead-bg); color: var(--signal-dead); }
+    .signal-spotty { background: var(--signal-spotty-bg); color: var(--signal-spotty); }
+    /* Interval Section */
+    .interval-block {
+      margin-bottom: 28px;
+    }
+    .interval-header {
+      background: var(--primary);
+      color: #fff;
+      padding: 14px 18px;
+      border-radius: var(--radius);
+      margin-bottom: 14px;
+    }
+    .interval-header h2 { font-size: 1.2rem; margin-bottom: 4px; }
+    .interval-header p { font-size: 0.86rem; opacity: 0.92; }
+    /* Drive Leg Connector */
+    .drive-connector {
+      background: var(--badge-bg);
+      border-left: 4px solid var(--primary);
+      padding: 9px 14px;
+      border-radius: 0 10px 10px 0;
+      font-size: 0.84rem;
+      font-weight: 600;
+      margin: 12px 0;
+      color: var(--text);
+    }
+    /* Option Card */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+    .card-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .opt-check {
+      margin-top: 4px;
+      width: 22px;
+      height: 22px;
+      accent-color: var(--primary);
+      cursor: pointer;
+    }
+    .opt-title { font-size: 1.15rem; font-weight: 700; flex: 1; }
+    .opt-letter {
+      display: inline-block;
+      background: var(--primary);
+      color: #fff;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      margin-right: 6px;
+    }
+    .meta-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    .badge {
+      font-size: 0.76rem;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: var(--badge-bg);
+      color: var(--text);
+      font-weight: 500;
+    }
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .photo-card {
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--badge-bg);
+    }
+    .photo-card img {
+      width: 100%;
+      height: 175px;
+      object-fit: cover;
+      display: block;
+    }
+    .photo-caption {
+      font-size: 0.75rem;
+      padding: 6px 9px;
+      color: var(--text-muted);
+    }
+    .decision-box {
+      background: var(--primary-light);
+      border-left: 3px solid var(--primary);
+      padding: 10px 12px;
+      border-radius: 0 8px 8px 0;
+      font-size: 0.86rem;
+      margin-bottom: 12px;
+    }
+    details.info-drawer {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 9px 12px;
+      margin-bottom: 10px;
+      background: var(--bg);
+    }
+    details.info-drawer summary {
+      font-weight: 700;
+      font-size: 0.88rem;
+      cursor: pointer;
+    }
+    details.info-drawer .drawer-body {
+      margin-top: 8px;
+      font-size: 0.88rem;
+    }
+    .map-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 8px;
+      background: var(--primary);
+      color: #fff;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <!-- Template structure for modular A/B/C field guides -->
+</body>
+</html>

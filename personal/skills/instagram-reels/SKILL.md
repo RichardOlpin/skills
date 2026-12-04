@@ -40,7 +40,20 @@ Treat a Reel as a **lead**, then track down the truth behind it:
 
 When working inside a `/teach` workspace (`MISSION.md` or `RESOURCES.md` present) and the user wants to keep what they learned, offer to add the verified primary sources (only high-trust primary sources, not raw Reels) to `RESOURCES.md`. When a topic warrants deeper study and retrieval practice outside an existing workspace, tell the user they can run `/teach` to build interactive lessons from those sources.
 
-## 4. Auth walls and extractor drift
+## 4. Save to long-term notes
+
+After distilling every ingested Reel, persist the concise note to `~/notes/videos/` and refresh `~/notes/videos/INDEX.md` (raw `.mp4` files stay temporary; only distilled Markdown is kept):
+
+```bash
+python3 "$(realpath '<this skill's directory>')/../../lib/save_video_note.py" \
+  --platform instagram --id '<shortcode>' --creator '@<handle>' --url '<url>' \
+  --title '<short title>' --tags '<comma-tags>' --status '<try-later|skill-idea|reference|built|archived>' \
+  --summary '<one-line takeaway>' --body-file <scratch>/note-body.md
+```
+
+Choose `skill-idea` for workflows or patterns that can improve agent skills, `try-later` for tools or tactics to test later, and `reference` for general knowledge. When the user asks about previously saved Reels or ideas, read `~/notes/videos/INDEX.md` first.
+
+## 5. Auth walls and extractor drift
 
 Public Reels usually fetch anonymously. When Instagram returns an empty media response or login wall:
 

@@ -1,14 +1,21 @@
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["yt-dlp[default]"]
+# dependencies = [
+#   "av<17",
+#   "faster-whisper",
+#   "pillow",
+#   "yt-dlp[default]",
+# ]
 # ///
 """Tests for fetch_youtube. The end-to-end cases hit real YouTube."""
 
-import json
+from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
-from pathlib import Path
+
+from PIL import Image
 
 from fetch_youtube import format_transcript, pick_track
 
@@ -63,9 +70,9 @@ class FormatTranscript(unittest.TestCase):
 
 
 class EndToEnd(unittest.TestCase):
-    def run_script(self, url):
+    def run_script(self, *args):
         return subprocess.run(
-            [sys.executable, str(SCRIPT), url], capture_output=True, text=True, timeout=300
+            [sys.executable, str(SCRIPT), *args], capture_output=True, text=True, timeout=300
         )
 
     def test_reports_description_transcript_and_top_comments(self):
@@ -81,6 +88,25 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("[0:00]", transcript)
         self.assertIn("\n25. ", comments)
         self.assertNotIn("\n26. ", comments)
+
+    def test_extracts_landscape_visual_contact_sheets_when_frames_requested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            frames_dir = Path(tmp) / "frames"
+            result = self.run_script(
+                "--frames",
+                str(frames_dir),
+                "--max-frames",
+                "8",
+                "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stderr, "")
+            self.assertIn("\n## Visual keyframes\n", result.stdout)
+            sheet_path = frames_dir / "jNQXAC9IVRw-sheet-1.jpg"
+            self.assertTrue(sheet_path.exists())
+            with Image.open(sheet_path) as img:
+                self.assertGreaterEqual(img.width, 720)
+                self.assertGreaterEqual(img.height, 405)
 
     def test_fails_loudly_for_a_video_that_does_not_exist(self):
         result = self.run_script("https://www.youtube.com/watch?v=00000000000")

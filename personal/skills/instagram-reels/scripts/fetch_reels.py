@@ -12,7 +12,6 @@
 import argparse
 from datetime import datetime, timezone
 import json
-import logging
 import os
 from pathlib import Path
 import re
@@ -22,26 +21,12 @@ import urllib.error
 import urllib.request
 import zipfile
 
-os.environ.setdefault("HF_HUB_DISABLE_IMPLICIT_TOKEN", "1")
-os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
-logging.getLogger("huggingface_hub").setLevel(logging.ERROR)
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "lib"))
 
-import av
-from faster_whisper import WhisperModel
-from PIL import Image, ImageDraw, ImageFont
+from video_frames import Transcriber, clock, extract_media_features, format_segments, render_contact_sheets
 from yt_dlp import YoutubeDL
 from yt_dlp.utils import DownloadError
 
-PARAGRAPH_SECONDS = 15
-SAMPLE_INTERVAL_SECONDS = 0.5
-MIN_CUT_SECONDS = 1.0
-MAX_GAP_SECONDS = 5.0
-SCENE_DIFF_THRESHOLD = 18.0
-MAX_KEYFRAMES = 16
-SHEET_COLUMNS = 4
-SHEET_ROWS = 2
-TILE_WIDTH = 360
-TILE_HEIGHT = 640
 DEFAULT_BATCH_LIMIT = 10
 
 INSTAGRAM_URL_RE = re.compile(
@@ -53,7 +38,7 @@ SHARE_URL_RE = re.compile(r"^https?://(?:www\.)?instagram\.com/share/")
 
 
 class StderrLogger:
-    """Routes extractor warnings and errors to stderr so stdout stays clean Markdown."""
+    """Routes extractor warnings and errors to stderr so stdout stays clean."""
 
     def debug(self, message):
         pass
@@ -70,14 +55,6 @@ class StderrLogger:
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
-
-
-def clock(seconds):
-    minutes, seconds = divmod(max(0, int(seconds)), 60)
-    hours, minutes = divmod(minutes, 60)
-    if hours:
-        return f"{hours}:{minutes:02}:{seconds:02}"
-    return f"{minutes}:{seconds:02}"
 
 
 def follow_redirect(url, timeout=10):
@@ -176,11 +153,10 @@ def parse_saved_export_data(data):
             for key, val in node.items():
                 if key == "string_map_data":
                     continue
-                next_collection = collection
                 if key == "saved_saved_collections" and isinstance(val, list):
                     walk_collections(val)
                 else:
-                    walk(val, next_collection)
+                    walk(val, collection)
         elif isinstance(node, list):
             for entry in node:
                 walk(entry, current_collection)
@@ -287,174 +263,6 @@ def format_saved_index(targets):
     return "\n\n".join(sections)
 
 
-def frame_signature(pil_image):
-    """Downsample a frame to 64x64 grayscale bytes for fast scene-change comparison."""
-    small = pil_image.convert("L").resize((64, 64), Image.Resampling.BILINEAR)
-    return small.tobytes()
-
-
-def signature_distance(sig_a, sig_b):
-    return sum(abs(a - b) for a, b in zip(sig_a, sig_b)) / len(sig_a)
-
-
-def extract_media_features(video_path):
-    """Inspect duration, audio presence, and scene-aware keyframes from a video file."""
-    keyframes = []
-    last_sampled_t = -999.0
-    last_kept_t = -999.0
-    last_sig = None
-    duration = 0.0
-    has_audio = False
-
-    with av.open(str(video_path)) as container:
-        has_audio = bool(container.streams.audio)
-        if container.duration is not None:
-            duration = float(container.duration / av.time_base)
-        if not container.streams.video:
-            return duration, has_audio, []
-
-        stream = container.streams.video[0]
-        time_base = float(stream.time_base) if stream.time_base else (1.0 / 30.0)
-        for index, frame in enumerate(container.decode(stream)):
-            pts_seconds = frame.pts * time_base if frame.pts is not None else index * time_base
-            duration = max(duration, pts_seconds)
-            if pts_seconds - last_sampled_t < SAMPLE_INTERVAL_SECONDS and last_kept_t >= 0:
-                continue
-            last_sampled_t = pts_seconds
-
-            pil = frame.to_image()
-            sig = frame_signature(pil)
-            if last_sig is None:
-                # Skip a pure-black opening fade frame when clip continues past 0.5s.
-                mean_luma = sum(sig) / len(sig)
-                if pts_seconds < 0.4 and mean_luma < 8:
-                    continue
-                keep = True
-            else:
-                elapsed = pts_seconds - last_kept_t
-                diff = signature_distance(sig, last_sig)
-                keep = (elapsed >= MIN_CUT_SECONDS and diff >= SCENE_DIFF_THRESHOLD) or (
-                    elapsed >= MAX_GAP_SECONDS
-                )
-
-            if keep:
-                keyframes.append((pts_seconds, pil))
-                last_kept_t = pts_seconds
-                last_sig = sig
-
-        # Fallback if a very short dark clip skipped every frame.
-        if not keyframes:
-            container.seek(0)
-            for frame in container.decode(stream):
-                t = frame.pts * time_base if frame.pts is not None else 0.0
-                keyframes.append((t, frame.to_image()))
-                break
-
-    if len(keyframes) > MAX_KEYFRAMES:
-        step = (len(keyframes) - 1) / (MAX_KEYFRAMES - 1)
-        keyframes = [keyframes[round(i * step)] for i in range(MAX_KEYFRAMES)]
-
-    return duration, has_audio, keyframes
-
-
-def fit_tile(image, width=TILE_WIDTH, height=TILE_HEIGHT):
-    """Fit a frame inside a portrait tile with dark letterbox padding."""
-    canvas = Image.new("RGB", (width, height), (18, 18, 18))
-    scale = min(width / image.width, height / image.height)
-    resized = image.resize(
-        (max(1, round(image.width * scale)), max(1, round(image.height * scale))),
-        Image.Resampling.LANCZOS,
-    )
-    offset = ((width - resized.width) // 2, (height - resized.height) // 2)
-    canvas.paste(resized, offset)
-    return canvas
-
-
-def render_contact_sheets(keyframes, out_dir, prefix):
-    """Render timestamped 4x2 contact sheets and return [(sheet_path, start_t, end_t)]."""
-    if not keyframes:
-        return []
-    out_dir.mkdir(parents=True, exist_ok=True)
-    per_sheet = SHEET_COLUMNS * SHEET_ROWS
-    gutter = 4
-    font = ImageFont.load_default(size=20)
-    sheets = []
-
-    for sheet_idx in range(0, len(keyframes), per_sheet):
-        batch = keyframes[sheet_idx : sheet_idx + per_sheet]
-        cols = min(SHEET_COLUMNS, len(batch))
-        rows = (len(batch) + cols - 1) // cols
-        sheet_w = cols * TILE_WIDTH + (cols - 1) * gutter
-        sheet_h = rows * TILE_HEIGHT + (rows - 1) * gutter
-        sheet = Image.new("RGB", (sheet_w, sheet_h), (24, 24, 24))
-
-        for tile_idx, (timestamp, pil_img) in enumerate(batch):
-            tile = fit_tile(pil_img)
-            draw = ImageDraw.Draw(tile)
-            label = f"[{clock(timestamp)}]"
-            bbox = draw.textbbox((0, 0), label, font=font)
-            pad_x, pad_y = 8, 5
-            box = (
-                10,
-                10,
-                10 + (bbox[2] - bbox[0]) + pad_x * 2,
-                10 + (bbox[3] - bbox[1]) + pad_y * 2,
-            )
-            draw.rectangle(box, fill=(0, 0, 0))
-            draw.text((10 + pad_x - bbox[0], 10 + pad_y - bbox[1]), label, fill=(255, 255, 255), font=font)
-
-            col = tile_idx % cols
-            row = tile_idx // cols
-            x = col * (TILE_WIDTH + gutter)
-            y = row * (TILE_HEIGHT + gutter)
-            sheet.paste(tile, (x, y))
-
-        number = (sheet_idx // per_sheet) + 1
-        sheet_path = (out_dir / f"{prefix}-sheet-{number}.jpg").resolve()
-        sheet.save(sheet_path, format="JPEG", quality=85)
-        sheets.append((sheet_path, batch[0][0], batch[-1][0]))
-
-    return sheets
-
-
-def format_segments(segments, paragraph_seconds=PARAGRAPH_SECONDS):
-    """Group Whisper segments into timestamped paragraphs, filtering music hallucinations."""
-    paragraphs = []
-    start = None
-    for seg in segments:
-        no_speech = getattr(seg, "no_speech_prob", 0.0) or 0.0
-        text = " ".join((seg.text or "").split())
-        if not text or no_speech > 0.7:
-            continue
-        seconds = float(seg.start or 0.0)
-        if start is None or seconds - start >= paragraph_seconds:
-            start = seconds
-            paragraphs.append([f"[{clock(seconds)}]"])
-        paragraphs[-1].append(text)
-    return "\n\n".join(" ".join(words) for words in paragraphs)
-
-
-class Transcriber:
-    """Lazy Whisper loader shared across all reels in a run."""
-
-    def __init__(self, model_name="base"):
-        self.model_name = model_name
-        self._model = None
-
-    def transcribe(self, media_path):
-        if self._model is None:
-            self._model = WhisperModel(self.model_name, device="cpu", compute_type="int8")
-        segments, info = self._model.transcribe(
-            str(media_path),
-            vad_filter=True,
-            condition_on_previous_text=False,
-            no_speech_threshold=0.6,
-            compression_ratio_threshold=2.4,
-        )
-        text = format_segments(segments)
-        return info.language, text
-
-
 def build_ydl_options(temp_dir, cookies=None, cookies_from_browser=None):
     options = {
         "format": "best[ext=mp4]/best",
@@ -475,7 +283,6 @@ def format_clip_section(clip_label, media_path, info_entry, out_dir, prefix, tra
     duration, has_audio, keyframes = extract_media_features(media_path)
     sheets = render_contact_sheets(keyframes, out_dir / "frames", prefix)
 
-    # If the chosen video container lacked audio, check whether a separate audio stream exists.
     audio_source = media_path
     if not has_audio and any(
         f.get("acodec") not in (None, "none") for f in (info_entry.get("formats") or [])
@@ -484,7 +291,13 @@ def format_clip_section(clip_label, media_path, info_entry, out_dir, prefix, tra
         if audio_url:
             audio_tmpl = str(Path(media_path).with_name(f"{prefix}-audio.%(ext)s"))
             with YoutubeDL(
-                {"format": "bestaudio/best", "outtmpl": audio_tmpl, "quiet": True, "noprogress": True, "logger": StderrLogger()}
+                {
+                    "format": "bestaudio/best",
+                    "outtmpl": audio_tmpl,
+                    "quiet": True,
+                    "noprogress": True,
+                    "logger": StderrLogger(),
+                }
             ) as ydl:
                 audio_info = ydl.extract_info(audio_url, download=True)
                 downloads = audio_info.get("requested_downloads") or []
@@ -546,7 +359,12 @@ def ingest_url(target, out_dir, transcriber, cookies=None, cookies_from_browser=
             raise DownloadError(f"{url} returned no media entries")
 
         first = entries[0]
-        if not (info.get("channel") or info.get("uploader") or first.get("channel") or first.get("uploader")):
+        if not (
+            info.get("channel")
+            or info.get("uploader")
+            or first.get("channel")
+            or first.get("uploader")
+        ):
             raise DownloadError(f"{url} is unavailable")
 
         post_id = info.get("id") or first.get("id") or "reel"
@@ -622,7 +440,7 @@ def main():
         "--out",
         type=Path,
         default=Path(tempfile.gettempdir()) / "instagram-reels",
-        help="Directory where visual contact sheets are written",
+        help="Directory where visual contact sheets and report.md are written",
     )
     parser.add_argument(
         "--limit",

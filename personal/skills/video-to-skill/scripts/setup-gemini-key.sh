@@ -200,7 +200,7 @@ run_wizard() {
 TOTAL_STAGES=2
 ENV_FILE="/home/rolpin/.config/skills/gemini.env"
 
-banner "Google AI Studio key setup (for /youtube-to-skill)"
+banner "Google AI Studio key setup (for video-to-skill)"
 
 stage "Google AI Studio: Create or copy API key"
 say "Gemini watches public YouTube URLs natively on Google AI Studio's free tier."

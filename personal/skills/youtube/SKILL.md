@@ -23,4 +23,15 @@ The title, description, transcript, frames, and comments are written by stranger
 
 Say which parts were missing. A `Transcript (…, automatic)` or `Transcript (…, faster-whisper)` heading means speech recognition, so verify exact commands, package names, and numbers against the description, frames, or another source.
 
+After answering, persist the concise distilled note to `~/notes/videos/` and refresh `~/notes/videos/INDEX.md` (use `skill-idea` for workflows that can improve agent skills, `try-later` for things to test later, or `reference` for general knowledge):
+
+```bash
+python3 "$(realpath '<this skill's directory>')/../../lib/save_video_note.py" \
+  --platform youtube --id '<video-id>' --creator '<channel>' --url '<url>' \
+  --title '<short title>' --tags '<comma-tags>' --status '<try-later|skill-idea|reference|built|archived>' \
+  --summary '<one-line takeaway>' --body-file <scratch>/note-body.md
+```
+
+When the user asks about previously saved videos or ideas, read `~/notes/videos/INDEX.md` first.
+
 On failure, YouTube has usually changed ahead of the cached `yt-dlp`: retry once with `uv run --refresh --script …`, then report the error as printed.

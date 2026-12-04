@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 import urllib.error
@@ -345,7 +346,14 @@ def ingest_local_video(local_path, out_dir, transcriber):
     return f"{header}\n\n{body}"
 
 
-def ingest_url(target, out_dir, transcriber, cookies=None, cookies_from_browser=None):
+def ingest_url(
+    target,
+    out_dir,
+    transcriber,
+    cookies=None,
+    cookies_from_browser=None,
+    save_video_dir=None,
+):
     raw_url = target["url"]
     url = resolve_share_url(raw_url)
     with tempfile.TemporaryDirectory() as tmp:
@@ -382,6 +390,7 @@ def ingest_url(target, out_dir, transcriber, cookies=None, cookies_from_browser=
             upload_date = f"{upload_date[:4]}-{upload_date[4:6]}-{upload_date[6:]}"
 
         clip_sections = []
+        saved_videos = []
         total_duration = 0.0
         multi = len(entries) > 1
         for idx, entry in enumerate(entries, 1):
@@ -394,6 +403,11 @@ def ingest_url(target, out_dir, transcriber, cookies=None, cookies_from_browser=
             dur, section = format_clip_section(label, filepath, entry, out_dir, prefix, transcriber)
             total_duration += dur
             clip_sections.append(section)
+            if save_video_dir is not None:
+                save_video_dir.mkdir(parents=True, exist_ok=True)
+                dest = (save_video_dir / f"{prefix}{filepath.suffix}").resolve()
+                shutil.copy2(filepath, dest)
+                saved_videos.append(dest)
 
         if not clip_sections:
             raise DownloadError(f"{url} contained no downloadable video streams")
@@ -415,6 +429,8 @@ def ingest_url(target, out_dir, transcriber, cookies=None, cookies_from_browser=
             meta_lines.append(f"- Comments: {comments}")
         if target.get("collection"):
             meta_lines.append(f"- Saved collection: {target['collection']}")
+        for video_path in saved_videos:
+            meta_lines.append(f"- Saved video: `{video_path}`")
         meta_lines.append(f"- URL: {info.get('webpage_url') or url}")
 
         title = info.get("title") or first.get("title") or f"Reel by @{creator}"
@@ -471,6 +487,12 @@ def main():
         "--cookies-from-browser",
         help="Browser name to read Instagram cookies from (e.g. chrome, firefox, safari)",
     )
+    parser.add_argument(
+        "--save-video",
+        type=Path,
+        default=None,
+        help="Optional directory to keep downloaded video files for downstream inspection",
+    )
     args = parser.parse_args()
 
     targets, from_batch_file = collect_targets(args.inputs, collection_filter=args.collection)
@@ -508,6 +530,7 @@ def main():
                         transcriber,
                         cookies=args.cookies,
                         cookies_from_browser=args.cookies_from_browser,
+                        save_video_dir=args.save_video.resolve() if args.save_video else None,
                     )
                 )
         except Exception as exc:

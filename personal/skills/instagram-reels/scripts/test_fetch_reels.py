@@ -237,7 +237,14 @@ class EndToEnd(unittest.TestCase):
     def test_fetches_real_instagram_reel_and_writes_contact_sheet(self):
         with tempfile.TemporaryDirectory() as tmp:
             out_dir = Path(tmp) / "out"
-            result = self.run_script("--out", str(out_dir), "https://www.instagram.com/reel/Chunk8-jurw/")
+            media_dir = Path(tmp) / "media"
+            result = self.run_script(
+                "--out",
+                str(out_dir),
+                "--save-video",
+                str(media_dir),
+                "https://www.instagram.com/reel/Chunk8-jurw/",
+            )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stderr, "")
             report_path = Path(result.stdout.strip())
@@ -246,8 +253,12 @@ class EndToEnd(unittest.TestCase):
             self.assertIn("Chunk8-jurw", report.splitlines()[0])
             self.assertIn("Gingerton", report)
             self.assertIn("## Visual keyframes", report)
+            self.assertIn("- Saved video:", report)
             sheet_path = out_dir / "frames" / "Chunk8-jurw-sheet-1.jpg"
             self.assertTrue(sheet_path.exists())
+            saved_mp4 = media_dir / "Chunk8-jurw.mp4"
+            self.assertTrue(saved_mp4.exists())
+            self.assertGreater(saved_mp4.stat().st_size, 1000)
 
     def test_fetches_real_instagram_carousel_slides(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -13,6 +13,21 @@ import sys
 
 DEFAULT_NOTES_DIR = Path.home() / "notes" / "videos"
 VALID_STATUSES = ("try-later", "skill-idea", "reference", "built", "archived")
+EXPERIMENT_STATUSES = ("try-later", "skill-idea")
+TOPIC_TAGS = (
+    "animation",
+    "architecture",
+    "claude-code",
+    "clipping",
+    "marketing",
+    "mcp",
+    "product",
+    "research",
+    "side-hustle",
+    "skills",
+    "video",
+    "youtube",
+)
 
 
 def slugify(text, max_len=48):
@@ -50,6 +65,17 @@ def parse_frontmatter(path):
         else:
             meta[key] = val
     return meta
+
+
+def topic_tags(tags):
+    cleaned = list(dict.fromkeys(t.strip().lower() for t in tags if t.strip()))
+    unknown = [t for t in cleaned if t not in TOPIC_TAGS]
+    allowed = ", ".join(TOPIC_TAGS)
+    if unknown:
+        raise ValueError(f"Unknown tag(s): {', '.join(unknown)}. Choose from: {allowed}")
+    if not cleaned:
+        raise ValueError(f"Give at least one tag. Choose from: {allowed}")
+    return cleaned
 
 
 def format_note(meta, body):
@@ -101,22 +127,40 @@ def rebuild_index(notes_dir):
     def esc(cell):
         return str(cell or "").replace("|", "\\|").replace("\n", " ").strip()
 
-    lines = [
-        "# Saved Video Notes",
-        "",
-        f"{len(entries)} saved note(s).",
-        "",
-        "| Date | Status | Tags | Title | Creator | Summary |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- |",
-    ]
+    queue_title = "Experiment queue"
+    sections = {queue_title: []}
+    for status in VALID_STATUSES:
+        if status not in EXPERIMENT_STATUSES:
+            sections[status.capitalize()] = []
+    sections["Other"] = []
+
     for ingested, filename, meta in entries:
+        status = meta.get("status", "")
+        if status in EXPERIMENT_STATUSES:
+            title = queue_title
+        elif status in VALID_STATUSES:
+            title = status.capitalize()
+        else:
+            title = "Other"
         tags = ", ".join(meta.get("tags") or [])
         title_link = f"[{esc(meta.get('title'))}](./{filename})"
-        lines.append(
-            f"| {esc(ingested)} | `{esc(meta.get('status'))}` | {esc(tags)} "
+        sections[title].append(
+            f"| {esc(ingested)} | `{esc(status)}` | {esc(tags)} "
             f"| {title_link} | {esc(meta.get('creator'))} | {esc(meta.get('summary'))} |"
         )
-    lines.append("")
+
+    lines = ["# Saved Video Notes", "", f"{len(entries)} saved note(s).", ""]
+    for title, rows in sections.items():
+        if not rows:
+            continue
+        lines += [
+            f"## {title} ({len(rows)})",
+            "",
+            "| Date | Status | Tags | Title | Creator | Summary |",
+            "| :--- | :--- | :--- | :--- | :--- | :--- |",
+            *rows,
+            "",
+        ]
     index_path = notes_dir / "INDEX.md"
     index_path.write_text("\n".join(lines), encoding="utf-8")
     return index_path
@@ -136,6 +180,7 @@ def save_note(
     body,
     ingested_date=None,
 ):
+    tags = topic_tags(tags)
     notes_dir = Path(notes_dir)
     notes_dir.mkdir(parents=True, exist_ok=True)
 
@@ -153,7 +198,7 @@ def save_note(
         "url": url,
         "ingested": ingested,
         "status": status,
-        "tags": [t.strip().lower() for t in tags if t.strip()],
+        "tags": tags,
         "summary": summary,
     }
     target_path.write_text(format_note(meta, body), encoding="utf-8")
@@ -171,7 +216,9 @@ def main(argv=None):
     parser.add_argument("--title", required=True, help="Short descriptive note title")
     parser.add_argument("--creator", required=True, help="Creator handle or channel name")
     parser.add_argument("--url", required=True, help="Canonical source URL or path")
-    parser.add_argument("--tags", default="", help="Comma-separated topic tags (e.g. ai,skills)")
+    parser.add_argument(
+        "--tags", required=True, help=f"Comma-separated topic tags from: {', '.join(TOPIC_TAGS)}"
+    )
     parser.add_argument(
         "--status",
         default="reference",
@@ -201,19 +248,21 @@ def main(argv=None):
     if not body.strip():
         sys.exit("Note body is empty; pass --body-file or pipe Markdown on stdin.")
 
-    tags = [t.strip() for t in args.tags.split(",") if t.strip()]
-    saved_path = save_note(
-        args.notes_dir,
-        platform=args.platform,
-        video_id=args.video_id,
-        title=args.title,
-        creator=args.creator,
-        url=args.url,
-        tags=tags,
-        status=args.status,
-        summary=args.summary,
-        body=body,
-    )
+    try:
+        saved_path = save_note(
+            args.notes_dir,
+            platform=args.platform,
+            video_id=args.video_id,
+            title=args.title,
+            creator=args.creator,
+            url=args.url,
+            tags=args.tags.split(","),
+            status=args.status,
+            summary=args.summary,
+            body=body,
+        )
+    except ValueError as error:
+        sys.exit(str(error))
     print(saved_path)
 
 

@@ -47,11 +47,11 @@ After distilling every ingested Reel, persist the concise note to `~/notes/video
 ```bash
 python3 "$(realpath '<this skill's directory>')/../../lib/save_video_note.py" \
   --platform instagram --id '<shortcode>' --creator '@<handle>' --url '<url>' \
-  --title '<short title>' --tags '<comma-tags>' --status '<try-later|skill-idea|reference|built|archived>' \
+  --title '<short title>' --tags '<comma-topic-tags>' --status '<try-later|skill-idea|reference|built|archived>' \
   --summary '<one-line takeaway>' --body-file <scratch>/note-body.md
 ```
 
-Choose `skill-idea` for workflows or patterns that can improve agent skills, `try-later` for tools or tactics to test later, and `reference` for general knowledge. When the user asks about previously saved Reels or ideas, read `~/notes/videos/INDEX.md` first.
+Pick tags from the topic list printed by `save_video_note.py --help`. Choose `skill-idea` for workflows or patterns that can improve agent skills, `try-later` for tools or tactics to test later, and `reference` for general knowledge. When the user asks about previously saved Reels or ideas, read `~/notes/videos/INDEX.md` first.
 
 ## 5. Auth walls and extractor drift
 
